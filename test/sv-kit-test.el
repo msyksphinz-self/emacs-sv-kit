@@ -1605,6 +1605,18 @@ OCCURRENCE selects which match to look at, counting from one."
       (sv-kit-reset-missing-signals)
       (should (equal before (buffer-string))))))
 
+(ert-deftest sv-kit-names-a-buffer-too-large-to-parse-as-such ()
+  "A command needing the tree says the buffer is too large to have one.
+Past `sv-index-max-file-size' there is no tree at all, and reporting that
+as a buffer holding no design unit would name the wrong problem."
+  (sv-test-with-source
+      "module probe;\n  always_comb w_sum = 1'b0;\nendmodule\n"
+    (let ((before (buffer-string))
+          (sv-index-max-file-size 10))
+      (should-error (sv-kit-declare-missing-signals) :type 'user-error)
+      (should-error (sv-kit-reset-missing-signals) :type 'user-error)
+      (should (equal before (buffer-string))))))
+
 (ert-deftest sv-kit-declares-the-signals-a-module-assigns ()
   (sv-test-with-source
       "module probe;\n  logic [7:0] w_data;\n  always_comb w_sum = w_data;\n  assign w_flag = 1'b0;\nendmodule\n"

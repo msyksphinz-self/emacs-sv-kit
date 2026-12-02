@@ -581,8 +581,15 @@ reset branch, in the order the block assigns them."
   "Declare the signals this module assigns to but never declares.
 A `logic\=' declaration is inserted for each, just after the declarations
 already there, which is what you want after sketching some logic and
-before the linter complains."
+before the linter complains.
+
+A buffer larger than `sv-index-max-file-size\=' is not parsed at all, so
+there is nothing to read the declarations out of; that is reported as
+itself rather than as a buffer holding no design unit."
   (interactive)
+  (when (sv-index-buffer-large-p)
+    (user-error "%s is larger than `sv-index-max-file-size'; it is not parsed"
+                (buffer-name)))
   (let* ((tree (car (sv-index-buffer)))
          (unit (or (sv-ide--enclosing-unit)
                    (car (plist-get tree :units))
