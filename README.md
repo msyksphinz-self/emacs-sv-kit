@@ -96,6 +96,7 @@ font-lock はパーサではなく正規表現で行うので入力中でも軽�
 | `C-c C-h` | `sv-hierarchy` | 設計階層ブラウザを開く |
 | `C-c C-n` | `sv-kit-rename` | カーソル位置の名前をリネーム |
 | `C-c C-a` | `sv-kit-align-instance-ports` | インスタンスの `(` と `)` を揃える |
+| `C-c C-s` | `sv-kit-reset-missing-signals` | reset されていない信号を reset ブロックに追加 |
 | `C-c C-t` | `sv-mode-update-user-types` | `typedef` を読み直してハイライトを更新 |
 | `C-M-a` / `C-M-e` | `beginning-of-defun` / `end-of-defun` | module / function 単位で移動 |
 
@@ -158,6 +159,33 @@ logic [7:0] w_data  [var in probe]
 
   `)` の桁揃えは括弧の内側に空白を入れるので、フォーマッタは既定では行いません。
   `C-c C-f` を掛けても残したい場合は `(add-to-list 'sv-format-align 'conn-close)`
+
+- `C-c C-s` (`sv-kit-reset-missing-signals`) … module 内の全 `always_ff` を見て、
+  **代入されているのに reset ブロックで初期化されていない信号**を見つけ、reset
+  ブロックの末尾に `<= '0;` で追加します。代入されている順に並びます
+
+  ```systemverilog
+  // before
+  always_ff @(posedge i_clk, negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      r_a <= 1'b0;
+    end else begin
+      r_a <= x;
+      r_b <= y;    // r_b は reset されていない
+    end
+  end
+
+  // after -- r_b <= '0; が入る
+      r_a <= 1'b0;
+      r_b <= '0;
+    end else begin
+  ```
+
+  reset 信号は**感度リストでクロックの後に書かれたエッジ信号**から決めます。
+  `negedge i_rst_n` なら「0 のとき reset」なので `if (!i_rst_n)` の then 側、
+  `if (i_rst_n)` なら else 側が reset ブロックです。`posedge rst` のときは逆です。
+  感度リストに reset が無い同期 reset の `always_ff` は対象外で、件数だけ報告します。
+  初期値は `sv-kit-reset-value` で変えられます
 
 - `C-c C-p` (`sv-kit-update-instance`) … カーソル位置のインスタンスに、モジュール
   定義にあって未接続のポートを `.port (port)` の形で追加します。定義に無いポートを

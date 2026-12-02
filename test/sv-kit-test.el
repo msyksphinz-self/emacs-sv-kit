@@ -1575,6 +1575,36 @@ OCCURRENCE selects which match to look at, counting from one."
       (sv-kit-align-instance-ports)
       (should (equal before (buffer-string))))))
 
+(ert-deftest sv-kit-resets-the-signals-an-always-ff-misses ()
+  (sv-test-with-source
+      "module probe;\n  always_ff @(posedge clk, negedge rst_n) begin\n    if (!rst_n) begin\n      r_a <= 1'b0;\n    end else begin\n      r_a <= x;\n      r_b <= y;\n      r_c <= z;\n    end\n  end\nendmodule\n"
+    (sv-kit-reset-missing-signals)
+    ;; Added in the order the block assigns them, after the one already there.
+    (should (string-match-p
+             (concat "r_a <= 1'b0;\n *r_b <= '0;\n *r_c <= '0;\n *end else")
+             (buffer-string)))
+    ;; Running it again changes nothing.
+    (let ((before (buffer-string)))
+      (goto-char (point-min))
+      (sv-kit-reset-missing-signals)
+      (should (equal before (buffer-string))))))
+
+(ert-deftest sv-kit-reads-the-reset-branch-from-the-edge ()
+  "With `negedge rst_n' and an unnegated test, the reset branch is the else."
+  (sv-test-with-source
+      "module probe;\n  always_ff @(posedge clk, negedge rst_n) begin\n    if (rst_n) begin\n      r_a <= x;\n      r_b <= y;\n    end else begin\n      r_a <= 1'b0;\n    end\n  end\nendmodule\n"
+    (sv-kit-reset-missing-signals)
+    (should (string-match-p "r_a <= 1'b0;\n *r_b <= '0;" (buffer-string)))
+    (should-not (string-match-p "r_a <= x;\n *r_b <= '0;" (buffer-string)))))
+
+(ert-deftest sv-kit-leaves-a-synchronous-always-ff-alone ()
+  "Only an asynchronous reset is recognised; the rest is reported, not edited."
+  (sv-test-with-source
+      "module probe;\n  always_ff @(posedge clk) begin\n    if (rst) begin\n      r_a <= 1'b0;\n    end else begin\n      r_a <= x;\n      r_b <= y;\n    end\n  end\nendmodule\n"
+    (let ((before (buffer-string)))
+      (sv-kit-reset-missing-signals)
+      (should (equal before (buffer-string))))))
+
 (ert-deftest sv-kit-declares-the-signals-a-module-assigns ()
   (sv-test-with-source
       "module probe;\n  logic [7:0] w_data;\n  always_comb w_sum = w_data;\n  assign w_flag = 1'b0;\nendmodule\n"

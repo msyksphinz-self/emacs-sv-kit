@@ -406,6 +406,139 @@ have is reported."
                (plist-get context :instance) (length missing)
                (if unknown (format "; unknown: %s" (string-join unknown ", ")) "")))))
 
+(defcustom sv-kit-reset-value "'0"
+  "What `sv-kit-reset-missing-signals\=' resets a signal to.
+The default carries no width, so it goes on being right when the width
+of a signal changes."
+  :type 'string
+  :group 'sv-kit)
+
+(defun sv-kit--sensitivity-edges (tokens)
+  "Return the edges a sensitivity list of TOKENS triggers on.
+Each is a cons of the edge keyword and the signal it qualifies, in the
+order written, so the clock comes first and a reset after it."
+  (let ((edges '())
+        (rest tokens))
+    (while rest
+      (if (and (member (sv-token-text (car rest)) '("posedge" "negedge"))
+               (cdr rest))
+          (progn
+            (push (cons (sv-token-text (car rest))
+                        (sv-token-text (cadr rest)))
+                  edges)
+            (setq rest (cddr rest)))
+        (setq rest (cdr rest))))
+    (nreverse edges)))
+
+(defun sv-kit--reset-branches (node reset edge)
+  "Split if-NODE into the branch RESET of EDGE polarity asserts, and the other.
+The value is a cons of the two, or nil when NODE does not test RESET or
+has only one branch.  An active-low reset asserts while its signal reads
+zero, which is what a negated condition tests; an active-high one is the
+other way round."
+  (let* ((texts (mapcar #'sv-token-text (plist-get node :cond)))
+         (position (cl-position reset texts :test #'equal))
+         (negated (and position (> position 0)
+                       (member (nth (1- position) texts) '("!" "~"))
+                       t))
+         (then (plist-get node :then))
+         (else (plist-get node :else)))
+    (when (and position then else)
+      (if (eq negated (equal edge "negedge"))
+          (cons then else)
+        (cons else then)))))
+
+(defun sv-kit--reset-split (block)
+  "Return the reset and running branches of always_ff BLOCK.
+Nil when its sensitivity list names no reset, or when nothing in it
+tests that reset with a branch either way."
+  (let ((edges (sv-kit--sensitivity-edges (plist-get block :sensitivity)))
+        (body (plist-get block :body))
+        (split nil))
+    (when (cdr edges)
+      ;; The clock is written first; any edge after it is a reset.
+      (dolist (edge (cdr edges))
+        (unless split
+          (dolist (node (if (eq (plist-get body :type) 'if)
+                            (list body)
+                          (plist-get body :stmts)))
+            (when (and (not split) (eq (plist-get node :type) 'if))
+              (setq split (sv-kit--reset-branches node (cdr edge) (car edge))))))))
+    split))
+
+;;;###autoload
+(defun sv-kit-reset-missing-signals ()
+  "Reset the signals an `always_ff\=' assigns but its reset branch leaves out.
+Every `always_ff\=' of the design unit at point is read.  The reset is the
+edge-triggered signal its sensitivity list names after the clock, so an
+asynchronous reset is what this recognises; a block without one is
+counted as skipped and left alone, as is one whose reset branch is a
+bare statement rather than a `begin ... end\=' there is room to add to.
+
+Each missing signal gains a `<= \=`sv-kit-reset-value\='\=' at the end of the
+reset branch, in the order the block assigns them."
+  (interactive)
+  (let* ((tree (car (sv-index-buffer)))
+         (significant (plist-get tree :significant))
+         (unit (or (sv-ide--enclosing-unit)
+                   (car (plist-get tree :units))
+                   (user-error "No design unit in this buffer")))
+         (edits '())
+         (skipped 0)
+         (added 0))
+    (dolist (block (sv-parse-collect unit 'always))
+      (when (eq (plist-get block :kind) 'always_ff)
+        (let ((split (sv-kit--reset-split block)))
+          (cond
+           ((null split) (setq skipped (1+ skipped)))
+           ((not (eq (plist-get (car split) :type) 'block))
+            (setq skipped (1+ skipped)))
+           (t
+            (let* ((reset (car split))
+                   (running (cdr split))
+                   (held (sv-parse-assigned-names reset))
+                   ;; `sv-parse-assigned-names\=' hands them back innermost
+                   ;; first; the reset block reads better in source order.
+                   (missing (nreverse
+                             (cl-remove-if (lambda (name) (member name held))
+                                           (sv-parse-assigned-names running)))))
+              (when missing
+                (setq added (+ added (length missing)))
+                (push (list (sv-token-start
+                             (aref significant (1- (plist-get reset :end))))
+                            (sv-token-start
+                             (aref significant (plist-get block :beg)))
+                            (sv-token-end
+                             (aref significant (1- (plist-get block :end))))
+                            missing)
+                      edits))))))))
+    (if (null edits)
+        (message "%s: every always_ff signal is reset%s"
+                 (plist-get unit :name)
+                 (if (> skipped 0)
+                     (format "; %d block(s) have no asynchronous reset" skipped)
+                   ""))
+      (save-excursion
+        ;; Bottom up, so that an edit never moves the one above it.
+        (dolist (edit (sort edits (lambda (a b) (> (car a) (car b)))))
+          (let ((at (nth 0 edit))
+                (from (nth 1 edit))
+                (stop (copy-marker (nth 2 edit)))
+                (names (nth 3 edit)))
+            (goto-char at)
+            (dolist (name names)
+              (insert (format "%s <= %s;\n" name sv-kit-reset-value)))
+            ;; The `end\=' took the indentation that now belongs to the first
+            ;; line inserted, so the whole block is laid out again.
+            (goto-char from)
+            (sv-format-region (line-beginning-position) (marker-position stop))
+            (set-marker stop nil))))
+      (message "Reset %d signal(s)%s" added
+               (if (> skipped 0)
+                   (format "; skipped %d block(s) with no asynchronous reset"
+                           skipped)
+                 "")))))
+
 ;;;###autoload
 (defun sv-kit-declare-missing-signals ()
   "Declare the signals this module assigns to but never declares.
@@ -459,6 +592,7 @@ before the linter complains."
     (define-key map (kbd "C-c C-h") #'sv-hierarchy)
     (define-key map (kbd "C-c C-n") #'sv-kit-rename)
     (define-key map (kbd "C-c C-a") #'sv-kit-align-instance-ports)
+    (define-key map (kbd "C-c C-s") #'sv-kit-reset-missing-signals)
     map)
   "Keymap of `sv-kit-mode'.")
 
