@@ -67,9 +67,14 @@ like ordinary statements."
   :group 'sv-format)
 
 (defcustom sv-format-align
-  '(decl-type decl-name case-colon assign-op conn-paren comment)
+  '(decl-type decl-range decl-name case-colon assign-op conn-paren comment)
   "Which columns to align across consecutive similar lines.
 `decl-type' lines up the data type of ports after their direction,
+`decl-range' lines up the bounds of their packed dimension, so that
+
+    logic [ 6: 0] w_a;
+    logic [31: 0] w_b;
+
 `decl-name' lines up declared names after their data type, `case-colon'
 lines up the colon of case arms, `assign-op' lines up `=' and `<=',
 `conn-paren' lines up the opening parenthesis of instance port
@@ -79,9 +84,9 @@ connections, `conn-close' lines up the one that closes them, and
 `conn-close' is the one family not on by default: it pads inside the
 parentheses, which not every code base wants.  `sv-kit-align-instance-
 ports' turns it on for a single instantiation."
-  :type '(set (const decl-type) (const decl-name) (const case-colon)
-              (const assign-op) (const conn-paren) (const conn-close)
-              (const comment))
+  :type '(set (const decl-type) (const decl-range) (const decl-name)
+              (const case-colon) (const assign-op) (const conn-paren)
+              (const conn-close) (const comment))
   :group 'sv-format)
 
 (defcustom sv-format-align-max-spread 40
@@ -667,10 +672,144 @@ re-render."
        columns)
       (mapconcat #'identity (append lines nil) "\n"))))
 
+(defun sv-format--declaration-range (tokens)
+  "Return the packed dimension of declaration TOKENS as four tokens.
+They are, in order, the token the upper bound starts at, the `:' that
+ends it, the token the lower bound starts at and the `]' that ends it --
+the two places padding goes and the two columns it lines up on.
+
+Nil when the line has no such dimension, or none worth lining up: not a
+declaration, no dimension, a single index rather than a range, a
+dimension that follows the declared name and so is unpacked, or a bound
+that is an expression rather than a plain integer.  Padding `[1:0]' out
+to the width of `[A_W+B_W-1:0]' helps nobody, so a bound naming anything
+but a number takes no part."
+  (let ((declarator (sv-format--declaration-anchor tokens)))
+    (when declarator
+      (let* ((significant (vconcat (cl-remove-if #'sv-token-trivia-p tokens)))
+             (count (length significant))
+             (depth 0)
+             (open nil) (colon nil) (close nil)
+             (index 0))
+        (while (and (< index count) (null close)
+                    (not (eq (aref significant index) declarator)))
+          (let ((text (sv-token-text (aref significant index))))
+            (cond
+             ((equal text "[")
+              (setq depth (1+ depth))
+              (when (= depth 1) (setq open index)))
+             ((equal text "]")
+              (when (and (= depth 1) colon) (setq close index))
+              (setq depth (max 0 (1- depth))))
+             ((and (= depth 1) open (null colon) (equal text ":"))
+              (setq colon index))))
+          (setq index (1+ index)))
+        (when (and open colon close
+                   ;; One token each side, and a number at that.
+                   (= colon (+ open 2)) (= close (+ colon 2))
+                   (string-match-p "\\`[0-9]+\\'"
+                                   (sv-token-text (aref significant (1+ open))))
+                   (string-match-p "\\`[0-9]+\\'"
+                                   (sv-token-text (aref significant (1+ colon)))))
+          (list (aref significant (1+ open))
+                (aref significant colon)
+                (aref significant (1+ colon))
+                (aref significant close)))))))
+
+(defun sv-format--pad-at (text column width)
+  "Return TEXT with WIDTH spaces inserted at COLUMN."
+  (if (<= width 0)
+      text
+    (concat (substring text 0 column)
+            (make-string width ?\s)
+            (substring text column))))
+
+(defun sv-format--align-ranges (text)
+  "Return TEXT with the packed dimensions of neighbouring declarations aligned.
+The `:' of every range in a run of declarations lands on one column and
+so does the `]', which right-aligns both bounds:
+
+    logic [31:16] w_hi;
+    logic [ 7: 0] w_lo;
+
+A declaration carrying no dimension is passed over rather than taken for
+the end of the run, so one plain `logic' between two vectors does not
+stop them lining up with each other."
+  (if (not (memq 'decl-range sv-format-align))
+      text
+    (let* ((tokens (sv-lex-string text))
+           (lines (vconcat (split-string text "\n")))
+           (code (sv-format--code-lines tokens))
+           (groups '())
+           (current '())
+           (previous nil))
+      (cl-flet* ((flush ()
+                   (when (cdr current) (push (nreverse current) groups))
+                   (setq current '() previous nil))
+                 (broken-p (from line)
+                   (let ((between (1+ from)) (broken nil))
+                     (while (and (not broken) (< between line))
+                       (when (gethash between code) (setq broken t))
+                       (setq between (1+ between)))
+                     broken))
+                 (indent-of (line)
+                   (string-match "\\`[ \t]*" (aref lines (1- line)))
+                   (match-end 0)))
+        (dolist (entry (sv-format--line-tokens tokens))
+          (let ((line (car entry)))
+            (cond
+             ((not (gethash line code)) nil)
+             ((null (sv-format--declaration-anchor (cdr entry))) (flush))
+             (t
+              (let ((indent (indent-of line))
+                    (range (sv-format--declaration-range (cdr entry))))
+                (when (and previous
+                           (or (broken-p (car previous) line)
+                               (/= (cdr previous) indent)))
+                  (flush))
+                (setq previous (cons line indent))
+                (when range (push (cons line range) current)))))))
+        (flush))
+      (dolist (group groups)
+        (let* ((colons (mapcar (lambda (e) (sv-token-col (nth 1 (cdr e)))) group))
+               (colon-target (apply #'max colons))
+               ;; The upper bound's padding shifts the `]' along with it, so
+               ;; the closing column is weighed after that padding is known.
+               (closes (mapcar (lambda (e)
+                                 (+ (sv-token-col (nth 3 (cdr e)))
+                                    (- colon-target
+                                       (sv-token-col (nth 1 (cdr e))))))
+                               group))
+               (close-target (apply #'max closes)))
+          (when (and (<= (- colon-target (apply #'min colons))
+                         sv-format-align-max-spread)
+                     (<= (- close-target (apply #'min closes))
+                         sv-format-align-max-spread))
+            (dolist (entry group)
+              (let* ((line (car entry))
+                     (range (cdr entry))
+                     (upper (sv-token-col (nth 0 range)))
+                     (colon (sv-token-col (nth 1 range)))
+                     (lower (sv-token-col (nth 2 range)))
+                     (close (sv-token-col (nth 3 range)))
+                     (upper-pad (- colon-target colon))
+                     (lower-pad (- close-target (+ close upper-pad)))
+                     (text (aref lines (1- line))))
+                ;; Right to left: the lower insertion must not move the
+                ;; column the upper one is about to use.
+                (setq text (sv-format--pad-at text lower lower-pad))
+                (setq text (sv-format--pad-at text upper upper-pad))
+                (aset lines (1- line) text))))))
+      (mapconcat #'identity (append lines nil) "\n"))))
+
 (defun sv-format--align (text)
   "Align every column family `sv-format-align' asks for inside TEXT."
-  (dolist (kind '(decl-type decl-name case-colon assign-op conn-paren
-                            conn-close))
+  (when (memq 'decl-type sv-format-align)
+    (setq text (sv-format--align-pass text 'decl-type)))
+  ;; The dimension sits between the type and the name: after the type has
+  ;; found its column, and before the name looks for its own.
+  (setq text (sv-format--align-ranges text))
+  (dolist (kind '(decl-name case-colon assign-op conn-paren conn-close))
     (when (memq kind sv-format-align)
       (setq text (sv-format--align-pass text kind))))
   ;; A continuation lines up under a column `assign-op' may just have moved,

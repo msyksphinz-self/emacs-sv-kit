@@ -753,6 +753,62 @@ endmodule")
   logic bbbb;
 endmodule")))
 
+(ert-deftest sv-format-aligns-declared-bit-ranges ()
+  "The `:' of a packed dimension lands on one column across a block."
+  (should (equal (sv-test-format "module m;
+logic [6:0] w_a;
+logic [31: 0] w_b;
+endmodule")
+                 "module m;
+  logic [ 6: 0] w_a;
+  logic [31: 0] w_b;
+endmodule")))
+
+(ert-deftest sv-format-right-aligns-both-bounds-of-a-range ()
+  "The `]' lands on one column too, so a narrow lower bound is padded.
+A declaration with no dimension is passed over rather than ending the
+run, and a dimension after the name is unpacked and left alone."
+  (should (equal (sv-test-format "module m;
+logic [31:16] w_hi;
+logic w_mid;
+logic [7:0] w_lo;
+logic [3:0] r_ram[BANKS][2**ADDR_W];
+endmodule")
+                 "module m;
+  logic [31:16] w_hi;
+  logic         w_mid;
+  logic [ 7: 0] w_lo;
+  logic [ 3: 0] r_ram[BANKS][2**ADDR_W];
+endmodule")))
+
+(ert-deftest sv-format-leaves-an-expression-range-alone ()
+  "A bound that is not a plain number takes no part.
+Padding `[1:0]' out to the width of `[A_W+B_W-1:0]' helps nobody, so the
+numeric ranges line up with each other and the rest is left as written."
+  (should (equal (sv-test-format "module m;
+logic [1:0] r_accepted;
+logic [A_W-1:0] r_a_data;
+logic [6:0] w_a;
+logic [31: 0] w_b;
+endmodule")
+                 "module m;
+  logic [ 1: 0]   r_accepted;
+  logic [A_W-1:0] r_a_data;
+  logic [ 6: 0]   w_a;
+  logic [31: 0]   w_b;
+endmodule")))
+
+(ert-deftest sv-format-honours-the-range-align-option ()
+  (let ((sv-format-align (remq 'decl-range sv-format-align)))
+    (should (equal (sv-test-format "module m;
+logic [6:0] w_a;
+logic [31:0] w_b;
+endmodule")
+                   "module m;
+  logic [6:0]  w_a;
+  logic [31:0] w_b;
+endmodule"))))
+
 (ert-deftest sv-format-aligns-connection-parentheses ()
   "`conn-close' lines the closing parenthesis up as `conn-paren' does the
 opening one.  It is off by default, so the test asks for it."

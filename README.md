@@ -328,7 +328,7 @@ case (sel) ...
 
 1. トークン列から各行のインデントを計算し直す
 2. 連続する空白を 1 個に詰め、行末の空白とタブを除去する
-3. 桁を揃える（ポートの型・宣言名・case のコロン・`=`・`.port (` ・行末コメント）
+3. 桁を揃える（ポートの型・**ビット幅の `:` と `]`**・宣言名・case のコロン・`=`・`.port (` ・行末コメント）
 
 だけを行います。結果として **冪等**（2 回かけても変わらない）で、かつ
 **トークン列が変化しない**（= 意味が変わらない）ことをテストで保証しています。
@@ -365,6 +365,7 @@ sub u_sub (
 (setq sv-format-indent-unit-body nil)   ; module 直下を字下げしない（本リポジトリの既存スタイル）
 (setq sv-format-align '(decl-name assign-op))  ; 揃える対象を絞る。nil で桁揃えなし
 (add-to-list 'sv-format-align 'conn-close)     ; .port (sig) の ) も揃える（既定では無効）
+(setq sv-format-align (remq 'decl-range sv-format-align))  ; ビット幅の桁揃えを切る
 (setq sv-format-directive-column 'code) ; `ifdef を 0 桁固定にせずコードとして扱う
 ```
 
