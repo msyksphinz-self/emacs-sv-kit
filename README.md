@@ -1,40 +1,45 @@
-# sv-kit — Emacs 向け SystemVerilog パーサ / リンタ / フォーマッタ
+# sv-kit — a SystemVerilog parser, linter and formatter for Emacs
 
 [![check](https://github.com/msyksphinz-self/emacs-sv-kit/actions/workflows/check.yml/badge.svg)](https://github.com/msyksphinz-self/emacs-sv-kit/actions/workflows/check.yml)
 
-SystemVerilog を「正規表現で頑張る」のではなく、**字句解析 → 構文解析 → 構文木**
-を経由して扱う Emacs Lisp パッケージです。同じ構文木の上に、ハイライト・リンタ・
-フォーマッタ・インデント・補完・定義ジャンプ・ElDoc・imenu を載せています。外部ツール
-（Verilator, Verible など）も他の Verilog パッケージも不要で、Emacs 単体で完結します。
+**English** · [日本語](README.ja.md)
 
-| ファイル | 役割 |
+An Emacs Lisp package that handles SystemVerilog through a **lexer, a parser
+and a syntax tree** rather than by wrestling it with regular expressions.
+Highlighting, linting, formatting, indentation, completion, jump-to-definition,
+ElDoc and imenu all sit on that one tree. No external tool (Verilator, Verible)
+and no other Verilog package is needed: Emacs on its own is enough.
+
+| File | Role |
 | --- | --- |
-| `lisp/sv-lexer.el` | トークナイザ。コメント・空白も保持するので原文復元が可能 |
-| `lisp/sv-parser.el` | 再帰下降パーサ。design unit / ポート / 宣言 / 手続き文 / インスタンスを構文木に |
-| `lisp/sv-lint.el` | 構文木に対する静的チェック（30 ルール）とプラグマによる抑制 |
-| `lisp/sv-format.el` | インデント再計算・空白正規化・桁揃え |
-| `lisp/sv-width.el` | 定数式の畳み込みとビット幅推論 |
-| `lisp/sv-index.el` | バッファ／プロジェクトのシンボル索引（ファイル単位でキャッシュ） |
-| `lisp/sv-ide.el` | 補完・定義ジャンプ（xref）・ElDoc |
-| `lisp/sv-refactor.el` | リネーム（構文木ベース、プロジェクト横断） |
-| `lisp/sv-hierarchy.el` | 設計階層ブラウザ（トップ自動判定・遅延展開） |
-| `lisp/sv-kit.el` | Emacs 統合（Flymake / imenu / キーバインド）と CLI |
-| `lisp/sv-mode.el` | メジャーモード。シンタックステーブル・ハイライト・インデント・移動 |
-| `bin/sv-kit` | コマンドライン版（CI 用） |
+| `lisp/sv-lexer.el` | Tokenizer. Comments and whitespace are kept, so the source can be rebuilt |
+| `lisp/sv-parser.el` | Recursive-descent parser. Design units, ports, declarations, procedural statements and instances become a tree |
+| `lisp/sv-lint.el` | Static checks over the tree (30 rules), with pragma-based suppression |
+| `lisp/sv-format.el` | Indentation, whitespace normalisation and column alignment |
+| `lisp/sv-width.el` | Constant folding and bit-width inference |
+| `lisp/sv-index.el` | Symbol index for the buffer and the project (cached per file) |
+| `lisp/sv-ide.el` | Completion, jump-to-definition (xref) and ElDoc |
+| `lisp/sv-refactor.el` | Renaming, tree-based and project-wide |
+| `lisp/sv-hierarchy.el` | Design hierarchy browser (finds the top itself, expands lazily) |
+| `lisp/sv-kit.el` | Emacs integration (Flymake, imenu, key bindings) and the CLI |
+| `lisp/sv-mode.el` | The major mode: syntax table, highlighting, indentation, motion |
+| `bin/sv-kit` | Command-line version, for CI |
 
-## インストール
+## Installation
 
 ```elisp
 (add-to-list 'load-path "/path/to/emacs-sv-kit/lisp")
 (require 'sv-mode)
 ```
 
-これだけで `.sv` / `.svh` / `.v` / `.vh` が `sv-mode` で開き、**ハイライト・
-インデント・lint（Flymake）** が有効になります。追加設定は要りません。
+That is all it takes for `.sv` / `.svh` / `.v` / `.vh` to open in `sv-mode`
+with **highlighting, indentation and linting (Flymake)** on. Nothing else to
+configure.
 
-既存の `verilog-mode` / `verilog-ts-mode` を使い続けたい場合は、マイナーモードの
-`sv-kit-mode` だけを重ねられます（ハイライトとインデントは元のモードのものが使われ、
-lint・整形・imenu・インスタンス挿入だけが追加されます）。
+If you would rather keep using `verilog-mode` or `verilog-ts-mode`, you can
+layer the minor mode `sv-kit-mode` on top of them instead. Highlighting and
+indentation then stay the ones you already had, and only linting, formatting,
+imenu and instance insertion are added.
 
 ```elisp
 (require 'sv-kit)
@@ -42,98 +47,108 @@ lint・整形・imenu・インスタンス挿入だけが追加されます）�
 (add-hook 'verilog-mode-hook #'flymake-mode)
 ```
 
-## ハイライト
+## Highlighting
 
-font-lock はパーサではなく正規表現で行うので入力中でも軽量ですが（実測: 24 ファイル
-27 KB を 0.13 秒で fontify）、**その場で宣言された型名だけはパーサから取得**します。
-つまり自分で書いた `typedef` も組み込み型と同じように色が付きます。
+font-lock works by regular expression rather than through the parser, so it
+stays cheap while you type (measured: 24 files, 27 KB, fontified in 0.13 s).
+**The one thing it does ask the parser for is the names of types declared on
+the spot**, so a `typedef` you wrote yourself is coloured like a built-in type.
 
-色分けの対象:
+What gets its own colour:
 
-- キーワード / データ型（`logic`, `wire`, `parameter`, `typedef` …）
-- 数値リテラル（`8'hff`, `'0`, `1.5e-3`, `10ns`）と文字列
-- コンパイラ指令とマクロ（`` `ifdef ``、`` `else `` はキーワード `else` と誤認しない）
-- `module` / `interface` / `package` / `class` / `function` / `task` の名前
-- 宣言された信号名・パラメータ名・ループ変数（`for (int i = 0; ...)` の `i` も）
-- インスタンス（モジュール名と `u_foo` のインスタンス名を区別）
-- `.i_clk (clk)` のポート名、`begin : name` / `endmodule : name` のラベル
-- ファイル内で `typedef` された型名と enum リテラル
+- Keywords and data types (`logic`, `wire`, `parameter`, `typedef`, …)
+- Numeric literals (`8'hff`, `'0`, `1.5e-3`, `10ns`) and strings
+- Compiler directives and macros (`` `ifdef ``; `` `else `` is not mistaken for
+  the keyword `else`)
+- The names of `module` / `interface` / `package` / `class` / `function` / `task`
+- Declared signal names, parameter names and loop variables (including the `i`
+  of `for (int i = 0; ...)`)
+- Instances, telling the module name apart from the instance name `u_foo`
+- Port names in `.i_clk (clk)`, and the labels of `begin : name` /
+  `endmodule : name`
+- Type names `typedef`'d in the file, and enum literals
 
-顔（face）は `sv-mode-port-face` / `sv-mode-label-face` / `sv-mode-directive-face` /
-`sv-mode-instance-face` としてカスタマイズできます。色数を減らしたいときは
-`font-lock-maximum-decoration` を 1 か 2 にしてください。`typedef` を書き足した直後に
-色を反映させたい場合は `C-c C-t`（`sv-mode-update-user-types`、保存時には自動実行）。
+The faces are `sv-mode-port-face`, `sv-mode-label-face`,
+`sv-mode-directive-face` and `sv-mode-instance-face`. For fewer colours, set
+`font-lock-maximum-decoration` to 1 or 2. To pick up a `typedef` you have just
+written, `C-c C-t` (`sv-mode-update-user-types`; it also runs on save).
 
-## インデント
+## Indentation
 
-インデントはパーサと同じトークン列から計算するので、正規表現では難しいケース
-（`begin` の無い `if` / `else` の連鎖、`case` の項目、複数行のポートリスト、
-`generate` の中）も崩れません。`end` は必ず対応する `begin` の**行頭桁**に戻ります。
+Indentation is computed from the same token stream the parser reads, so the
+cases regular expressions find hard — a chain of `if` / `else` without `begin`,
+case items, multi-line port lists, the inside of `generate` — do not fall
+apart. An `end` always returns to the **starting column of the line** its
+`begin` was on.
 
-- `TAB` … その行をインデント（`sv-format-indent-line`）
-- `C-M-\` … リージョンをインデント（`sv-format-indent-region`、バッファを 1 回だけ字句解析）
-- `end` や `else` を打った瞬間に行が再インデントされます
-  （不要なら `(setq sv-mode-electric-keywords nil)`）
+- `TAB` — indent this line (`sv-format-indent-line`)
+- `C-M-\` — indent the region (`sv-format-indent-region`, lexing the buffer
+  once rather than once per line)
+- Typing `end` or `else` reindents the line as you finish the word
+  (turn it off with `(setq sv-mode-electric-keywords nil)`)
 
-インデントだけでなく空白の正規化や桁揃えまで行いたい場合は後述のフォーマッタ
-（`C-c C-f`）を使ってください。
+For whitespace normalisation and column alignment on top of indentation, use
+the formatter described below (`C-c C-f`).
 
-## キーバインド
+## Key bindings
 
-`sv-mode`（および `sv-kit-mode`）有効時:
+With `sv-mode` (or `sv-kit-mode`) on:
 
-| キー | コマンド | 内容 |
+| Key | Command | What it does |
 | --- | --- | --- |
-| `C-c C-f` | `sv-format-buffer` | バッファ全体を整形 |
-| `C-c C-r` | `sv-format-region` | リージョンだけ整形 |
-| `C-c C-l` | `sv-kit-lint` | 指摘を `compilation-mode` バッファに一覧（`M-g n` でジャンプ） |
-| `C-c C-i` | `sv-kit-insert-instance` | プロジェクト内のモジュールからインスタンス雛形を挿入 |
-| `C-c C-p` | `sv-kit-update-instance` | カーソル位置のインスタンスに未接続ポートを追加 |
-| `C-c C-d` | `sv-kit-declare-missing-signals` | 代入されているのに未宣言の信号を `logic` で宣言 |
-| `M-.` / `M-?` | `xref-find-definitions` / `-references` | 定義へジャンプ／参照一覧 |
-| `C-M-i` | `completion-at-point` | 文脈を見た補完 |
-| `C-c C-u` | `sv-kit-goto-unit` | ファイル内の design unit へジャンプ |
-| `C-c C-h` | `sv-hierarchy` | 設計階層ブラウザを開く |
-| `C-c C-n` | `sv-kit-rename` | カーソル位置の名前をリネーム |
-| `C-c C-a` | `sv-kit-align-instance-ports` | インスタンスの `(` と `)` を揃える |
-| `C-c C-s` | `sv-kit-reset-missing-signals` | reset されていない信号を reset ブロックに追加 |
-| `C-c C-t` | `sv-mode-update-user-types` | `typedef` を読み直してハイライトを更新 |
-| `C-M-a` / `C-M-e` | `beginning-of-defun` / `end-of-defun` | module / function 単位で移動 |
+| `C-c C-f` | `sv-format-buffer` | Format the whole buffer |
+| `C-c C-r` | `sv-format-region` | Format the region only |
+| `C-c C-l` | `sv-kit-lint` | List the findings in a `compilation-mode` buffer (`M-g n` to step) |
+| `C-c C-i` | `sv-kit-insert-instance` | Insert an instance template from a module in the project |
+| `C-c C-p` | `sv-kit-update-instance` | Add the unconnected ports to the instance at point |
+| `C-c C-d` | `sv-kit-declare-missing-signals` | Declare as `logic` the signals assigned but never declared |
+| `M-.` / `M-?` | `xref-find-definitions` / `-references` | Jump to the definition / list the references |
+| `C-M-i` | `completion-at-point` | Completion that reads its context |
+| `C-c C-u` | `sv-kit-goto-unit` | Jump to a design unit in the file |
+| `C-c C-h` | `sv-hierarchy` | Open the design hierarchy browser |
+| `C-c C-n` | `sv-kit-rename` | Rename the name at point |
+| `C-c C-a` | `sv-kit-align-instance-ports` | Line up the `(` and `)` of an instance |
+| `C-c C-s` | `sv-kit-reset-missing-signals` | Add the unreset signals to the reset block |
+| `C-c C-t` | `sv-mode-update-user-types` | Re-read the `typedef`s and refresh the highlighting |
+| `C-M-a` / `C-M-e` | `beginning-of-defun` / `end-of-defun` | Move by module or function |
 
-保存時に自動整形したい場合は `M-x sv-kit-format-on-save-mode`、あるいは
-`(setq sv-kit-format-on-save t)`。
+To format on save, `M-x sv-kit-format-on-save-mode`, or
+`(setq sv-kit-format-on-save t)`.
 
-## 補完・ジャンプ・ElDoc
+## Completion, jump-to-definition and ElDoc
 
-いずれもプロジェクト全体の索引（`sv-index`）に基づきます。索引はファイル単位で
-更新時刻を見てキャッシュするので、2 回目以降はほぼ無コストです
-（実測: 24 ファイルの初回 0.08 秒、以降 0.4 ミリ秒）。
+All three rest on a project-wide index (`sv-index`). The index is cached per
+file against its modification time, so every run after the first is close to
+free (measured: 0.08 s for the first pass over 24 files, 0.4 ms after that).
 
-**補完** (`C-c C-i` ではなく `C-M-i` / company / corfu から)
+**Completion** (from `C-M-i` / company / corfu — not `C-c C-i`)
 
-カーソル位置の文脈を見て候補を変えます。
+The candidates change with the context at point.
 
-- インスタンスの `.` の直後 → **そのモジュールが実際に持つポート**のうち、まだ
-  接続していないものだけ。注釈に方向と型が出ます
-- 信号の `.` の直後 → **その構造体のメンバ**。入れ子（`pkt.head.` → 内側の
-  メンバ）と配列要素（`arr[2].`）も辿ります。型は同じファイル内の `typedef`
-  でもプロジェクト内の他ファイルのものでも構いません
-- `` ` `` の直後 → プロジェクト内の `` `define `` マクロ
-- `$` の直後 → システムタスク
-- それ以外 → 同じ module 内の信号・パラメータ・型を先頭に、続いてプロジェクトの
-  モジュール名、最後にキーワード
+- Right after the `.` of an instance → **the ports that module actually has**,
+  and only the ones not yet connected. The annotation gives the direction and
+  the type
+- Right after the `.` of a signal → **the members of that struct**. Nesting
+  (`pkt.head.` → the inner members) and array elements (`arr[2].`) are followed
+  too. The type may be `typedef`'d in the same file or in another file in the
+  project
+- Right after `` ` `` → the `` `define `` macros in the project
+- Right after `$` → system tasks
+- Otherwise → the signals, parameters and types of the enclosing module first,
+  then the module names in the project, then keywords
 
-**定義ジャンプ** (`M-.`)
+**Jump to definition** (`M-.`)
 
-信号・パラメータ・型・enum リテラル・関数・モジュール名のいずれでも、宣言箇所へ
-飛びます。別ファイルのモジュールや `typedef` も対象です。`M-?` で参照一覧、
-`C-M-.` で名前の絞り込み検索ができます。
+Lands on the declaration, whether the name is a signal, a parameter, a type, an
+enum literal, a function or a module. Modules and `typedef`s in other files
+count too. `M-?` lists the references, and `C-M-.` searches names by pattern.
 
 **ElDoc**
 
-カーソル下の名前の宣言を 1 行で表示します。インスタンスのポート名
-（`.i_data` など）の上では**接続先モジュール側の宣言**を、構造体のメンバの上では
-**その型のメンバ宣言**を表示します。
+Shows the declaration of the name under point on one line. Over an instance
+port name such as `.i_data` it shows **the declaration on the connected
+module's side**; over a struct member, **the member's declaration in that
+type**.
 
 ```
 sub_block.i_data: input logic [W-1:0]
@@ -141,10 +156,11 @@ outer_t.head: inner_t head
 logic [7:0] w_data  [var in probe]
 ```
 
-## 便利なコマンド
+## Handy commands
 
-- `C-c C-a` (`sv-kit-align-instance-ports`) … カーソル位置のインスタンスの接続を、
-  `(` だけでなく `)` の桁も揃えます。パラメータ上書き `#(...)` も同時に揃います
+- `C-c C-a` (`sv-kit-align-instance-ports`) — line up the connections of the
+  instance at point, the `)` as well as the `(`. A parameter override `#(...)`
+  is lined up along with it
 
   ```systemverilog
   verilog_test #(
@@ -157,12 +173,14 @@ logic [7:0] w_data  [var in probe]
   );
   ```
 
-  `)` の桁揃えは括弧の内側に空白を入れるので、フォーマッタは既定では行いません。
-  `C-c C-f` を掛けても残したい場合は `(add-to-list 'sv-format-align 'conn-close)`
+  Lining the `)` up means padding inside the parentheses, which the formatter
+  does not do by default. To have it survive `C-c C-f`, use
+  `(add-to-list 'sv-format-align 'conn-close)`
 
-- `C-c C-s` (`sv-kit-reset-missing-signals`) … module 内の全 `always_ff` を見て、
-  **代入されているのに reset ブロックで初期化されていない信号**を見つけ、reset
-  ブロックの末尾に `<= '0;` で追加します。代入されている順に並びます
+- `C-c C-s` (`sv-kit-reset-missing-signals`) — read every `always_ff` in the
+  module, find **the signals it assigns but never resets**, and append
+  `<= '0;` for each at the end of the reset block, in the order the block
+  assigns them
 
   ```systemverilog
   // before
@@ -171,72 +189,81 @@ logic [7:0] w_data  [var in probe]
       r_a <= 1'b0;
     end else begin
       r_a <= x;
-      r_b <= y;    // r_b は reset されていない
+      r_b <= y;    // r_b is never reset
     end
   end
 
-  // after -- r_b <= '0; が入る
+  // after -- r_b <= '0; is added
       r_a <= 1'b0;
       r_b <= '0;
     end else begin
   ```
 
-  reset 信号は**感度リストでクロックの後に書かれたエッジ信号**から決めます。
-  `negedge i_rst_n` なら「0 のとき reset」なので `if (!i_rst_n)` の then 側、
-  `if (i_rst_n)` なら else 側が reset ブロックです。`posedge rst` のときは逆です。
-  感度リストに reset が無い同期 reset の `always_ff` は対象外で、件数だけ報告します。
-  初期値は `sv-kit-reset-value` で変えられます
+  The reset is **the edge-triggered signal the sensitivity list names after the
+  clock**. With `negedge i_rst_n` the reset asserts while the signal reads
+  zero, so `if (!i_rst_n)` resets in the then branch and `if (i_rst_n)` in the
+  else; `posedge rst` is the other way round. An `always_ff` whose sensitivity
+  list names no reset is synchronous, is left alone, and is only counted in the
+  report. The value is `sv-kit-reset-value`
 
-- `C-c C-p` (`sv-kit-update-instance`) … カーソル位置のインスタンスに、モジュール
-  定義にあって未接続のポートを `.port (port)` の形で追加します。定義に無いポートを
-  繋いでいる場合はその名前を知らせます。何度実行しても結果は変わりません
-- `C-c C-d` (`sv-kit-declare-missing-signals`) … 代入されているのに宣言されていない
-  信号を探し、既存の宣言の直後に `logic` で宣言します。ざっとロジックを書いてから
-  まとめて宣言する、という書き方ができます
-- `C-c C-i` (`sv-kit-insert-instance`) … モジュール名を選ぶとインスタンス雛形を挿入
-- `C-c C-n` (`sv-kit-rename`) … カーソル位置の名前をリネームします。**検索置換では
-  なく構文木に基づく**ので、コメント・文字列・同名の構造体メンバは巻き込みません。
-  対象によって範囲が変わります。
+- `C-c C-p` (`sv-kit-update-instance`) — add to the instance at point the ports
+  the module definition has and the instance does not, as `.port (port)`. If a
+  connection names a port the definition lacks, you are told which. Running it
+  again changes nothing
+- `C-c C-d` (`sv-kit-declare-missing-signals`) — find the signals that are
+  assigned but not declared and declare them as `logic`, just after the
+  declarations already there. Sketch the logic first and declare it all at
+  once afterwards
+- `C-c C-i` (`sv-kit-insert-instance`) — pick a module name and get an instance
+  template
+- `C-c C-n` (`sv-kit-rename`) — rename the name at point. It works **from the
+  syntax tree rather than by search and replace**, so comments, strings and
+  same-named struct members are not caught up in it. The reach depends on what
+  the name is.
 
-  | 対象 | 範囲 |
+  | Target | Reach |
   | --- | --- |
-  | 信号・パラメータ・型・インスタンス名 | その design unit 内の宣言と全参照 |
-  | ポート | 上記に加えて、プロジェクト内の全インスタンス記述の `.port` 名（確認あり） |
-  | module / interface / package | プロジェクト内の定義箇所と全インスタンス記述（確認あり） |
+  | Signal, parameter, type, instance name | The declaration and every reference within that design unit |
+  | Port | The above, plus the `.port` names of every instantiation in the project (with confirmation) |
+  | module / interface / package | The definition and every instantiation in the project (with confirmation) |
 
-  特に効くのは `.sig (sig)` の扱いです。左側は**接続先モジュール**の名前、右側は
-  **このファイル**の信号なので、ローカル信号 `sig` のリネームでは右側だけが変わります。
+  Where this tells most is `.sig (sig)`. The left-hand side is a name belonging
+  to **the connected module** and the right-hand side a signal of **this
+  file**, so renaming a local `sig` changes only the right.
 
   ```systemverilog
-  // logic count; を w_total にリネームした結果
-  logic [3:0] w_total;                       // 宣言
-  assign x = w_total + 1;                    // 参照
-  assign y = w_rec.count;                    // 構造体メンバは別物なので不変
-  assign z = "count";                        // 文字列は不変
-  sub u_sub (.count (w_total));              // ポート名は不変、式だけ変わる
+  // the result of renaming `logic count;' to w_total
+  logic [3:0] w_total;                       // the declaration
+  assign x = w_total + 1;                    // a reference
+  assign y = w_rec.count;                    // a struct member is another thing: unchanged
+  assign z = "count";                        // a string: unchanged
+  sub u_sub (.count (w_total));              // the port name stays, the expression changes
   ```
 
-  同じ名前が 1 つの unit 内の**複数スコープ**で宣言されている場合（別の generate 枝の
-  `localparam` など）は、名前だけではどちらか決められないので中止して行番号を示します。
-  新しい名前が既に使われている場合も中止します。ポート名を変えた後は、崩れた
-  `.port (...)` の桁揃えを自動で直します（`sv-refactor-realign-after-rename`）。
-  他ファイルの変更は既定では保存せず modified のまま残すので、差分を確認してから
-  保存できます（`sv-refactor-save-after-rename` で変更可）。
+  When the same name is declared in **more than one scope** of a single unit —
+  a `localparam` in each arm of a `generate`, say — the name alone cannot say
+  which you mean, so it stops and shows you the line numbers. It also stops if
+  the new name is already taken. After a port rename it repairs the
+  `.port (...)` alignment it disturbed (`sv-refactor-realign-after-rename`).
+  Changes to other files are left modified rather than saved by default, so you
+  can read the diff before saving (`sv-refactor-save-after-rename` changes
+  that).
 
-`M-x hs-minor-mode` で `begin`/`end`、`case`/`endcase`、`module`/`endmodule` の
-折りたたみもできます（`hideshow` 用の移動関数を登録済みです）。
+`M-x hs-minor-mode` folds `begin`/`end`, `case`/`endcase` and
+`module`/`endmodule` as well; the motion functions `hideshow` needs are already
+registered.
 
-## 設計階層ブラウザ
+## Design hierarchy browser
 
-`C-c C-h` (`sv-hierarchy`) で、プロジェクトを読み込んでインスタンス階層を表示します。
-**トップモジュールは自動判定**します（他のどのモジュールからもインスタンス化されて
-いないもの）。引数を訊かれないので、そのまま開けます。
+`C-c C-h` (`sv-hierarchy`) reads the project and shows the instance hierarchy.
+**It works out the top module itself** — the one no other module instantiates —
+so it asks you nothing and simply opens.
 
 ```
 + top_block -- top_block.sv
 ```
 
-`TAB` で1段ずつ開きます。
+`TAB` opens one level at a time.
 
 ```
 - top_block -- top_block.sv
@@ -244,32 +271,34 @@ logic [7:0] w_data  [var in probe]
   + u_second : sub_block -- sub_block.sv
 ```
 
-| キー | 動作 |
+| Key | What it does |
 | --- | --- |
-| `TAB` | その行を開く／閉じる |
-| `RET` | **その行のインスタンス記述箇所**へジャンプ |
-| `o` | そのモジュールの**定義**へジャンプ |
-| `c` | そのモジュールを他にどこがインスタンス化しているか表示 |
-| `*` | カーソル位置以下をまとめて展開（`sv-hierarchy-max-depth` まで） |
-| `g` | 設計を読み直して再描画 |
+| `TAB` | Open or close this line |
+| `RET` | Jump to **where this line is instantiated** |
+| `o` | Jump to the module's **definition** |
+| `c` | Show what else instantiates this module |
+| `*` | Expand everything below point (as far as `sv-hierarchy-max-depth`) |
+| `g` | Re-read the design and redraw |
 
-`C-u C-c C-h` でモジュールを選んで、そのサブツリーだけ見ることもできます。
-再帰インスタンスとプロジェクト外のモジュールは `(recursive)` /
-`(not in this project)` と明示して、そこで止まります。
+`C-u C-c C-h` lets you pick a module and see only its subtree. A recursive
+instance, or a module from outside the project, is marked `(recursive)` or
+`(not in this project)` and stops there.
 
-**ツリーは開いた行だけ構築します。** 実設計では同じモジュールが何十箇所にも現れる
-ので、全部を先に描くと巨大かつ低速になります（PULP の axi + common_cells の
-252 ファイル・341 unit で実測: 初回インデックス構築 4.7 秒、ツリー表示 1.5 秒、
-`TAB` 展開 0.1 秒）。
+**The tree is built only for the lines you open.** In a real design the same
+module turns up in dozens of places, so drawing all of it first would be both
+enormous and slow (measured over PULP's axi + common_cells, 252 files and 341
+units: 4.7 s to build the index the first time, 1.5 s to show the tree, 0.1 s
+per `TAB`).
 
-## リンタ
+## Linter
 
-`sv-mode` では Flymake が既定で有効なので、編集しながら指摘が表示されます
-（切るには `(setq sv-mode-enable-flymake nil)`）。`C-c C-l` で一覧表示、
-`M-x sv-kit-lint-project` でプロジェクト全体を検査できます。
+Flymake is on by default in `sv-mode`, so findings appear as you edit (turn it
+off with `(setq sv-mode-enable-flymake nil)`). `C-c C-l` lists them, and
+`M-x sv-kit-lint-project` checks the whole project.
 
-`always_ff` 内のブロッキング代入、`always_comb` から生まれるラッチ、default の無い
-case、未宣言 / 未使用の信号、駆動されない出力、位置指定のポート接続などを検出します。
+It catches blocking assignments inside `always_ff`, latches that come out of
+`always_comb`, a `case` without a default, undeclared and unused signals,
+outputs that are never driven, positional port connections, and more.
 
 ```console
 $ bin/sv-kit lint common/rtl/bit/bit_cnt.sv
@@ -277,89 +306,109 @@ common/rtl/bit/bit_cnt.sv:10:1: info: Generate block has no label; name it `begi
 common/rtl/bit/bit_cnt.sv:14:1: warning: `lo' is declared but never used. [unused-declaration]
 ```
 
-ルール一覧は `bin/sv-kit lint --list-rules`、既定の severity は
-`error` / `warning` / `info` の 3 段です。主なもの:
+`bin/sv-kit lint --list-rules` lists them all. The default severities are the
+three steps `error` / `warning` / `info`. The main ones:
 
-- `blocking-in-always-ff` — `always_ff` 内の `=`（ブロック内の自動変数は除外）
-- `nonblocking-in-always-comb` — 組合せ回路の `<=`
-- `implicit-latch` — 全経路で代入されない信号（`if` に `else` が無い等）
-- `case-without-default` — `unique` / `priority` が付いていない default 無し case
-- `incomplete-sensitivity` — `always @(a)` の感度リスト漏れ
+- `blocking-in-always-ff` — `=` inside `always_ff` (automatic variables inside
+  a block are excepted)
+- `nonblocking-in-always-comb` — `<=` in combinational logic
+- `implicit-latch` — a signal not assigned on every path (an `if` with no
+  `else`, and so on)
+- `case-without-default` — a `case` with no default and no `unique` /
+  `priority`
+- `incomplete-sensitivity` — a signal missing from the sensitivity list of
+  `always @(a)`
 - `undeclared-identifier` / `unused-declaration` / `unused-parameter`
-- `undriven-output` — 一度も駆動されない output ポート
-- `instance-unknown-port` / `instance-missing-port` — 同一プロジェクト内の
-  モジュール定義と突き合わせたポート名の検査
+- `undriven-output` — an output port that is never driven
+- `instance-unknown-port` / `instance-missing-port` — port names checked
+  against the module definition in the same project
 - `positional-port-connection` / `unconnected-port`
-- `width-truncation` — 代入で上位ビットが落ちる（幅推論に基づく）
-- `constant-overflow` — 定数が代入先の幅に収まらない
-- `port-width-mismatch` — インスタンス接続の幅がポート幅と違う（既定では無効）
-- `multiple-drivers` — 同じ信号を複数の always / assign が駆動（部分選択は除外）
-- `assignment-to-input` — 入力ポートへの代入
-- `duplicate-case-label` — 同じ case ラベルが 2 回現れる（後者は到達不能）
-- `mixed-assignment-style` — 1 つの `always` 内で `=` と `<=` が混在
-- `module-filename-mismatch`, `unlabeled-generate-block`, `duplicate-declaration`
+- `width-truncation` — an assignment that drops the upper bits (from width
+  inference)
+- `constant-overflow` — a constant that does not fit the width assigned to
+- `port-width-mismatch` — a connection whose width differs from the port's
+  (off by default)
+- `multiple-drivers` — one signal driven by several `always` or `assign`
+  (part-selects excepted)
+- `assignment-to-input` — an assignment to an input port
+- `duplicate-case-label` — the same case label twice (the second is
+  unreachable)
+- `mixed-assignment-style` — `=` and `<=` mixed inside one `always`
+- `module-filename-mismatch`, `unlabeled-generate-block`,
+  `duplicate-declaration`
 - `line-too-long`, `trailing-whitespace`, `tab-indentation`
 
-### ビット幅の検査
+### Width checking
 
-`sv-width.el` が**定数式を畳み込み**、そこから**式のビット幅を推論**します。
-パラメータは相互参照も解決し（`localparam PTR = $clog2(D)` のような連鎖も可）、
-`$clog2` / `$bits` / キャスト / packed struct / 多次元も扱います。
+`sv-width.el` **folds constant expressions** and **infers the width of an
+expression** from them. Parameters are resolved through each other, so a chain
+such as `localparam PTR = $clog2(D)` works, and `$clog2`, `$bits`, casts,
+packed structs and several dimensions are all handled.
 
 ```systemverilog
 logic [7:0] i_a;
 logic [3:0] o_q;
-assign o_q = i_a;        // width-truncation: 4 ビットに 8 ビットを代入
-assign o_q = 5'd20;      // constant-overflow: 20 は 4 ビットに入らない
+assign o_q = i_a;        // width-truncation: 8 bits assigned to 4
+assign o_q = 5'd20;      // constant-overflow: 20 does not fit in 4 bits
 ```
 
-誤検知を避けるため、**分からないものは黙る**方針で作ってあります。
+To avoid false positives it is built to **say nothing about what it does not
+know**.
 
-- 幅が確定しない式（型パラメータ、未解決の型、評価できないパラメータ）は
-  無検査。「幅指定はあるが評価できない」場合に 1 ビットと決めつけません
-- サイズ無し即値（`42`, `'0`）は文脈依存なので幅比較の対象外。ただし
-  「定数の値が入らない」場合だけは指摘します
-- **`generate` の条件を評価**し、実際に展開される枝だけを検査します
-  （`if (Width == 1)` の枝を Width=8 の前提で見る、といった誤りをしません）
-- 配列要素 `x[i]` を 1 ビットと決めつけません（構造体配列なら要素幅）
+- An expression of no settled width — a type parameter, an unresolved type, a
+  parameter it cannot evaluate — is not checked. Something that "has a width
+  but cannot be evaluated" is never assumed to be one bit
+- An unsized literal (`42`, `'0`) takes its width from its context, so it is
+  left out of width comparisons. The one thing still reported is a constant
+  whose *value* does not fit
+- **The conditions of a `generate` are evaluated** and only the arm that is
+  really elaborated is checked, so the `if (Width == 1)` arm is never read on
+  the assumption that Width is 8
+- An array element `x[i]` is not assumed to be one bit (for an array of
+  structs it is the element's width)
 
-`port-width-mismatch` はモジュールを跨ぐ検査で、パラメータ上書きを評価した上で
-比較しますが、型パラメータを多用する設計では精度が落ちるため既定では無効です。
-有効にするには `(setq sv-lint-disabled-rules (delq 'port-width-mismatch sv-lint-disabled-rules))`。
+`port-width-mismatch` reaches across modules and compares after evaluating
+parameter overrides, but it loses accuracy on designs that lean on type
+parameters, so it is off by default. To turn it on:
+`(setq sv-lint-disabled-rules (delq 'port-width-mismatch sv-lint-disabled-rules))`.
 
-### 指摘の抑制
+### Suppressing findings
 
 ```systemverilog
 logic unused;                                  // sv-lint: disable=unused-declaration
 // sv-lint: disable-next-line=case-without-default
 case (sel) ...
 // sv-lint: disable-file=line-too-long
-/* verilator lint_off CASEINCOMPLETE */        // Verilator のプラグマも尊重する
+/* verilator lint_off CASEINCOMPLETE */        // Verilator's pragmas are honoured too
 ```
 
-既存コードの `verilator lint_off` を再利用できるよう、Verilator の警告コードを
-対応ルールに読み替えます（`sv-lint-verilator-alias` で変更可）。
+So that the `verilator lint_off` comments already in your code keep earning
+their keep, Verilator's warning codes are read as the rules they correspond to
+(`sv-lint-verilator-alias` changes the mapping).
 
-設定例:
+Some settings:
 
 ```elisp
 (setq sv-lint-max-line-length 120)
 (setq sv-lint-disabled-rules '(line-too-long))
-;; ポート名の命名規則を強制する（既定では無効）
+;; enforce a naming convention for ports (off by default)
 (setq sv-lint-disabled-rules (delq 'port-naming sv-lint-disabled-rules))
 (setq sv-lint-port-prefixes '((input . "\\`i_") (output . "\\`o_")))
 ```
 
-## フォーマッタ
+## Formatter
 
-**行の分割・結合は一切しません。** 行の折り返し方は書いた人の意図として残し、
+**It never splits or joins a line.** How you wrapped a line is taken as what
+you meant, and all it does is
 
-1. トークン列から各行のインデントを計算し直す
-2. 連続する空白を 1 個に詰め、行末の空白とタブを除去する
-3. 桁を揃える（ポートの型・**ビット幅の `:` と `]`**・宣言名・case のコロン・`=`・`.port (` ・行末コメント）
+1. recompute each line's indentation from the token stream,
+2. squeeze runs of whitespace to one and strip trailing whitespace and tabs,
+3. line up columns (port types, **the `:` and `]` of a bit range**, declared
+   names, the colon of case items, `=`, `.port (`, trailing comments).
 
-だけを行います。結果として **冪等**（2 回かけても変わらない）で、かつ
-**トークン列が変化しない**（= 意味が変わらない）ことをテストで保証しています。
+The result is **idempotent** — a second pass changes nothing — and **leaves the
+token stream untouched**, which is to say it cannot change the meaning. Both
+are held to by tests.
 
 ```systemverilog
 // before
@@ -385,68 +434,83 @@ sub u_sub (
   .bbb (q));
 ```
 
-主な設定:
+Bit ranges are lined up on two columns rather than one, so that both the `:`
+and the `]` of a block of declarations fall in line. A bound that is not a
+plain integer takes no part: padding `[1:0]` out to the width of
+`[A_W+B_W-1:0]` helps nobody.
+
+```systemverilog
+logic [31:16] w_hi;
+logic [ 7: 0] w_lo;
+logic [A_W-1:0] w_a;   // built from a parameter: left as written
+```
+
+The main settings:
 
 ```elisp
-(setq sv-format-indent-offset 2)        ; 1 段のインデント幅
-(setq sv-format-continuation-offset 4)  ; 継続行の追加インデント
-(setq sv-format-indent-unit-body nil)   ; module 直下を字下げしない（本リポジトリの既存スタイル）
-(setq sv-format-align '(decl-name assign-op))  ; 揃える対象を絞る。nil で桁揃えなし
-(add-to-list 'sv-format-align 'conn-close)     ; .port (sig) の ) も揃える（既定では無効）
-(setq sv-format-align (remq 'decl-range sv-format-align))  ; ビット幅の桁揃えを切る
-(setq sv-format-directive-column 'code) ; `ifdef を 0 桁固定にせずコードとして扱う
+(setq sv-format-indent-offset 2)        ; one level of indentation
+(setq sv-format-continuation-offset 4)  ; the extra indent of a continuation line
+(setq sv-format-indent-unit-body nil)   ; do not indent the body of a module (the style of this repository)
+(setq sv-format-align '(decl-name assign-op))  ; align less; nil for no alignment at all
+(add-to-list 'sv-format-align 'conn-close)     ; align the ) of .port (sig) too (off by default)
+(setq sv-format-align (remq 'decl-range sv-format-align))  ; stop aligning bit ranges
+(setq sv-format-directive-column 'code) ; treat `ifdef as code rather than pinning it to column 0
 ```
 
-## コマンドライン / CI
+## Command line / CI
 
 ```console
-$ bin/sv-kit lint  --strict  $(find rtl -name '*.sv')   # 指摘があれば exit 1
-$ bin/sv-kit format --check  rtl/foo.sv                 # 未整形なら exit 1
-$ bin/sv-kit format --write  rtl/foo.sv                 # その場で整形
-$ bin/sv-kit format --diff   rtl/foo.sv                 # 差分を表示
-$ bin/sv-kit parse           rtl/foo.sv                 # ポート一覧を表示
+$ bin/sv-kit lint  --strict  $(find rtl -name '*.sv')   # exit 1 if anything is reported
+$ bin/sv-kit format --check  rtl/foo.sv                 # exit 1 if unformatted
+$ bin/sv-kit format --write  rtl/foo.sv                 # format in place
+$ bin/sv-kit format --diff   rtl/foo.sv                 # show the diff
+$ bin/sv-kit parse           rtl/foo.sv                 # show the port list
 ```
 
-`make lint` / `make format-check` / `make test` も用意しています
-（`make help` で一覧）。
+`make lint`, `make format-check` and `make test` are there as well
+(`make help` lists them).
 
-## ライセンス
+## Licence
 
-Apache License 2.0 です。各ソースに `SPDX-License-Identifier: Apache-2.0` を
-記載しています。
+Apache License 2.0. Every source file carries
+`SPDX-License-Identifier: Apache-2.0`.
 
-## 開発
+## Development
 
 ```console
-$ make check   # byte-compile（警告はエラー扱い）+ ERT 124 テスト
+$ make check   # byte-compile (warnings are errors) + 147 ERT tests
 ```
 
-GitHub Actions で Emacs 27.2 / 28.2 / 29.4 / 30.1 / snapshot に対して
-`make check` を回しています。
+GitHub Actions runs `make check` against Emacs 27.2, 28.2, 29.4, 30.1 and
+snapshot.
 
-パーサは例外を投げません。解釈できない構文は次の `;` や `end` まで読み飛ばして
-局所的に劣化するだけなので、マクロ多用のコードや書きかけのファイルでも
-リンタ・フォーマッタは動き続けます。
+The parser throws nothing. Syntax it cannot make sense of is skipped to the
+next `;` or `end`, so it degrades locally and the linter and formatter keep
+working on macro-heavy code and half-written files.
 
-## 検証
+## Validation
 
-実世界の SystemVerilog で継続的に検証しています。PULP の
-[axi](https://github.com/pulp-platform/axi) と
-[common_cells](https://github.com/pulp-platform/common_cells)
-の **225 ファイル・314 design unit**（interface / package / 構造体 / アサーション /
-`` `ifdef `` / マクロを多用するコード）に対して:
+Checked continuously against real-world SystemVerilog. Over PULP's
+[axi](https://github.com/pulp-platform/axi) and
+[common_cells](https://github.com/pulp-platform/common_cells) — **225 files and
+314 design units** of code leaning hard on interfaces, packages, structs,
+assertions, `` `ifdef `` and macros:
 
-- パースエラー **0 件**
-- フォーマッタはトークン列を 1 つも変えず（意味不変）、冪等性も **全ファイルで成立**
-- lint の指摘は 1939 → 979 件まで精査。`duplicate-declaration` の誤検知は
-  スコープ／`` `ifdef `` 分岐を考慮して **0 件** になりました
-- 幅検査は 225 ファイルで 9 件（いずれも実在の切り詰め）
+- **no** parse errors
+- the formatter changed not one token (the meaning held) and was idempotent
+  **on every file**
+- the lint findings were worked down from 1939 to 979. False positives from
+  `duplicate-declaration` reached **zero** once scopes and `` `ifdef `` arms
+  were accounted for
+- width checking reported 9 findings across the 225 files, every one a real
+  truncation
 
-この検証で見つかったパーサの不具合（`` `endif `` 直後の `endmodule` の取りこぼし、
-代入パターン `'{...}` の括弧不整合、マクロ文が次の文を飲み込む問題など）は
-すべて修正し、回帰テストを追加してあります。
+The parser bugs this turned up — an `endmodule` lost right after an
+`` `endif ``, unbalanced parentheses in the assignment pattern `'{...}`, a
+macro statement swallowing the statement after it — are all fixed, with
+regression tests.
 
-コーパスは手元で再現できます。
+The corpus can be reproduced locally.
 
 ```console
 $ git clone --depth 1 https://github.com/pulp-platform/axi          /tmp/axi
