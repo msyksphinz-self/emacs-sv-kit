@@ -1615,6 +1615,10 @@ as a buffer holding no design unit would name the wrong problem."
           (sv-index-max-file-size 10))
       (should-error (sv-kit-declare-missing-signals) :type 'user-error)
       (should-error (sv-kit-reset-missing-signals) :type 'user-error)
+      ;; These two parse the buffer themselves rather than through
+      ;; `sv-index-buffer', so they would have gone ahead and parsed it.
+      (should-error (sv-kit-lint) :type 'user-error)
+      (should-error (sv-kit-goto-unit) :type 'user-error)
       (should (equal before (buffer-string))))))
 
 (ert-deftest sv-kit-declares-the-signals-a-module-assigns ()

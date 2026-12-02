@@ -104,10 +104,22 @@ the spot, however long that takes."
 
 ;;;###autoload
 (defun sv-kit-lint (&optional buffer)
-  "Lint BUFFER and show the findings in a `compilation-mode' buffer."
+  "Lint BUFFER and show the findings in a `compilation-mode' buffer.
+
+A buffer larger than `sv-index-max-file-size\=' is not linted; that is
+the freeze the limit exists to prevent.  Flymake simply stays quiet
+about such a buffer, but a command asked for by name has to say so: an
+empty finding list would read as a clean file."
   (interactive)
-  (let* ((buffer (or buffer (current-buffer)))
-         (name (or (buffer-file-name buffer) (buffer-name buffer)))
+  (let ((buffer (or buffer (current-buffer))))
+    (when (sv-index-buffer-large-p buffer)
+      (user-error "%s is larger than `sv-index-max-file-size'; it is not linted"
+                  (buffer-name buffer)))
+    (sv-kit--lint-into-buffer buffer)))
+
+(defun sv-kit--lint-into-buffer (buffer)
+  "Lint BUFFER and show its findings, the size check already made."
+  (let* ((name (or (buffer-file-name buffer) (buffer-name buffer)))
          (diagnostics (sv-kit-diagnostics buffer t))
          (output (get-buffer-create "*sv-lint*")))
     (with-current-buffer output
@@ -241,8 +253,15 @@ index instead of a frozen session."
 
 ;;;###autoload
 (defun sv-kit-goto-unit ()
-  "Jump to a design unit of this buffer, chosen by name."
+  "Jump to a design unit of this buffer, chosen by name.
+
+A buffer larger than `sv-index-max-file-size\=' is not parsed: this is one
+of the two commands that parse it themselves rather than through
+`sv-index-buffer\=', so the limit is read here."
   (interactive)
+  (when (sv-index-buffer-large-p)
+    (user-error "%s is larger than `sv-index-max-file-size'; it is not parsed"
+                (buffer-name)))
   (let* ((tree (sv-parse-buffer))
          (choices (mapcar (lambda (unit)
                             (cons (format "%s %s" (plist-get unit :type)
