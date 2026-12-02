@@ -156,6 +156,27 @@ outer_t.head: inner_t head
 logic [7:0] w_data  [var in probe]
 ```
 
+## Large generated files
+
+Parsing a netlist or a harness of tens of megabytes in Lisp is a freeze
+measured in minutes all on its own. So a file larger than
+`sv-index-max-file-size` (2 MB by default) is **left out of the deep
+analysis**. Keyword highlighting still works and the file opens at once, but
+in that buffer linting, user-type highlighting, completion, ElDoc and
+parser-driven indentation stop, and the project index skips that one file
+(the echo area says so when you open it).
+
+Listing a project's files is instant wherever git is available, through
+`git ls-files`. Walking a tree where it is not, the scan gives up after
+`sv-index-scan-seconds` (10 by default) and indexes whatever it found by
+then, so even an enormous repository on NFS will not stall the session.
+
+```elisp
+(setq sv-index-max-file-size (* 8 1024 1024)) ; analyse up to 8 MB
+(setq sv-index-max-file-size nil)             ; no limit, at your own risk
+(setq sv-index-scan-seconds 30)               ; for a slow file server
+```
+
 ## Handy commands
 
 - `C-c C-a` (`sv-kit-align-instance-ports`) — line up the connections of the
