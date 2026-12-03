@@ -410,11 +410,105 @@ instantiation at a time.  Add the symbol to that list to have
              (length (plist-get context :connected)))))
 
 ;;;###autoload
+(defun sv-kit--connection-block-start (position limit)
+  "Return the line a connection at POSITION starts on, comments included.
+A comment above a connection describes it, so it belongs to it and a new
+connection must not be put between the two.  LIMIT bounds the search."
+  (save-excursion
+    (goto-char position)
+    (beginning-of-line)
+    (while (and (> (point) limit)
+                (save-excursion
+                  (forward-line -1)
+                  (and (>= (point) limit)
+                       (looking-at-p "[ \t]*\\(//\\|/\\*\\)"))))
+      (forward-line -1))
+    (max (point) limit)))
+
+(defun sv-kit--connection-markers (open close)
+  "Return a record of every connection between OPEN and CLOSE.
+Each is (PORT-NAME BLOCK-START EXPRESSION-END LINE-END): where to put a
+connection that belongs before this one, where a comma for this one
+belongs, and where to put one that belongs after it -- past a comment at
+the end of the line, which a comma must stay in front of and a new line
+must come after.
+
+They are markers and not positions because inserting one connection
+moves everything below it."
+  (save-excursion
+    (goto-char (1+ open))
+    (let ((found '()))
+      (while (re-search-forward "\\.\\([A-Za-z_][A-Za-z0-9_$]*\\)[ \t\n]*(?"
+                                close t)
+        ;; Everything about the match is read before anything moves point:
+        ;; `syntax-ppss' moves it, and the rest of this is relative to the
+        ;; match rather than to wherever the search left off.
+        (let* ((name (match-string-no-properties 1))
+               (beg (match-beginning 0))
+               (end (match-end 0))
+               (name-end (match-end 1))
+               (parenthesised (eq (char-before end) ?\())
+               (state (save-excursion (syntax-ppss beg)))
+               (expression-end nil))
+          (goto-char end)
+          (cond
+           ;; A `.' inside a comment or a string names no port.
+           ((or (nth 3 state) (nth 4 state)) nil)
+           (parenthesised
+            ;; Step over the whole expression, so that the `.' of a struct
+            ;; member inside it is not read as another connection.
+            (goto-char (1- end))
+            (condition-case nil
+                (progn (forward-sexp) (setq expression-end (point)))
+              (error (goto-char close))))
+           ;; `.name' on its own is an implicit connection.
+           (t (setq expression-end name-end)))
+          (when expression-end
+            (push (list name
+                        (copy-marker (sv-kit--connection-block-start
+                                      beg (1+ open)))
+                        (copy-marker expression-end)
+                        (copy-marker (save-excursion
+                                       (goto-char expression-end)
+                                       (min close (line-end-position)))))
+                  found))))
+      (nreverse found))))
+
+(defun sv-kit--connection-before (port ports connections)
+  "Return the record of the first of PORTS declared after PORT that CONNECTIONS has.
+A connection for PORT belongs in front of that one."
+  (let ((rest ports))
+    (while (and rest (not (eq (car rest) port)))
+      (setq rest (cdr rest)))
+    (let ((after nil))
+      (dolist (candidate (cdr rest))
+        (unless after
+          (setq after (assoc (plist-get candidate :name) connections))))
+      after)))
+
+(defun sv-kit--last-connection (connections)
+  "Return the record of CONNECTIONS that stands last in the buffer.
+The end of the list is where it is, not where declaration order would
+put it: the connections already written are not moved."
+  (let ((last nil))
+    (dolist (record connections)
+      (when (or (null last)
+                (> (marker-position (nth 2 record))
+                   (marker-position (nth 2 last))))
+        (setq last record)))
+    last))
+
+;;;###autoload
 (defun sv-kit-update-instance ()
   "Add the ports the instantiation at point leaves out.
-The module is looked up in the project, missing connections are appended
-as `.port (port)\=', and any connection naming a port the module does not
-have is reported."
+The module is looked up in the project and each missing connection is
+written as `.port (port)\=' **where the module declares it**: after the
+last port declared before it that is already connected.  The
+connections already there are not moved, so a list written in
+declaration order stays in it, and a comment above a connection stays
+above that connection.
+
+Any connection naming a port the module does not have is reported."
   (interactive)
   (let* ((context (or (sv-kit--instance-context)
                       (user-error "Point is not on a module instantiation")))
@@ -439,18 +533,43 @@ have is reported."
       (save-excursion
         (goto-char open)
         (forward-sexp)
-        (let ((close (1- (point))))
-          (goto-char close)
-          (skip-chars-backward " \t\n")
-          (let ((insert-at (point))
-                (first (eq (char-before) ?\()))
-            (goto-char insert-at)
-            (unless first (insert ","))
-            (insert (mapconcat (lambda (port)
-                                 (format "\n.%s (%s)"
-                                         (plist-get port :name)
-                                         (plist-get port :name)))
-                               missing ","))))
+        (let* ((close (1- (point)))
+               (connections (sv-kit--connection-markers open close))
+               (appended nil))
+          (if (null connections)
+              ;; An empty list is ours to write whole.
+              (progn
+                (goto-char close)
+                (skip-chars-backward " \t\n")
+                (insert (mapconcat (lambda (port)
+                                     (format "\n.%s (%s)"
+                                             (plist-get port :name)
+                                             (plist-get port :name)))
+                                   missing ",")))
+            ;; Backwards, so that several ports sharing one neighbour still
+            ;; come out in the order the module declares them.
+            (dolist (port (reverse missing))
+              (let* ((name (plist-get port :name))
+                     (before (sv-kit--connection-before port ports connections)))
+                (if before
+                    (progn (goto-char (nth 1 before))
+                           (insert (format ".%s (%s),\n" name name)))
+                  ;; Nothing declared after it is connected, so it belongs
+                  ;; at the end of the list as the list stands.
+                  ;; Working backwards, the first one appended is the one
+                  ;; that ends the list, and only it needs no comma.
+                  (goto-char (nth 3 (sv-kit--last-connection connections)))
+                  (insert (format "\n.%s (%s)%s" name name
+                                  (if appended "," "")))
+                  (setq appended t))))
+            ;; What used to end the list now needs a comma, and it goes in
+            ;; front of a comment at the end of that line rather than after.
+            (when appended
+              (goto-char (nth 2 (sv-kit--last-connection connections)))
+              (unless (eq (char-after) ?,)
+                (insert ","))))
+          (dolist (record connections)
+            (dolist (marker (cdr record)) (set-marker marker nil))))
         (goto-char open)
         (let ((start (line-beginning-position)))
           (forward-sexp)

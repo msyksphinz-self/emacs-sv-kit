@@ -1560,6 +1560,51 @@ OCCURRENCE selects which match to look at, counting from one."
       (sv-kit-update-instance)
       (should (equal before (buffer-string))))))
 
+(ert-deftest sv-kit-adds-ports-in-declaration-order ()
+  "A missing port goes where the module declares it, not at the end.
+sub_block declares i_clk, i_data and o_data in that order."
+  (sv-test-with-source
+      "module probe;\n  sub_block u_sub (\n    .o_data (q)\n  );\nendmodule\n"
+    (search-forward "u_sub")
+    (sv-kit-update-instance)
+    (should (string-match-p
+             "\\.i_clk +(i_clk),\n *\\.i_data +(i_data),\n *\\.o_data +(q)"
+             (buffer-string)))))
+
+(ert-deftest sv-kit-keeps-a-comment-with-the-connection-it-describes ()
+  "A comment above a connection, and one at the end of its line, stay put.
+The new connection goes after the whole of the line above it and before
+the comment belonging to the one below."
+  (sv-test-with-source
+      "module probe;\n  sub_block u_sub (\n    // clock\n    .i_clk (clk),  // 100MHz\n    // data out\n    .o_data (q)\n  );\nendmodule\n"
+    (search-forward "u_sub")
+    (sv-kit-update-instance)
+    (should (string-match-p
+             (concat "// clock\n *\\.i_clk +(clk), // 100MHz\n"
+                     " *\\.i_data +(i_data),\n"
+                     " *// data out\n *\\.o_data +(q)")
+             (buffer-string)))))
+
+(ert-deftest sv-kit-separates-the-ports-it-appends ()
+  "Ports appended past the last connection are comma-separated.
+The comma the old last connection needs goes in front of the comment at
+the end of its line, not after it, where it would be commented out."
+  (sv-test-with-source
+      "module probe;\n  sub_block u_sub (\n    .i_clk (clk)  // 100MHz\n  );\nendmodule\n"
+    (search-forward "u_sub")
+    (sv-kit-update-instance)
+    (should (string-match-p
+             (concat "\\.i_clk +(clk), // 100MHz\n"
+                     " *\\.i_data +(i_data),\n *\\.o_data +(o_data)")
+             (buffer-string)))
+    ;; Running it again changes nothing, which could not hold with a comma
+    ;; missing or commented out: the list would not read the same way.
+    (let ((before (buffer-string)))
+      (goto-char (point-min))
+      (search-forward "u_sub")
+      (sv-kit-update-instance)
+      (should (equal before (buffer-string))))))
+
 (ert-deftest sv-kit-aligns-the-parentheses-of-an-instance ()
   (sv-test-with-source
       "module probe;\n  sub_block u_sub (\n.i_clk (clk),\n.i_data (w_long_name),\n.o_data (q)\n);\nendmodule\n"

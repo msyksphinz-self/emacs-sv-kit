@@ -228,9 +228,21 @@ then, so even an enormous repository on NFS will not stall the session.
   report. The value is `sv-kit-reset-value`
 
 - `C-c C-p` (`sv-kit-update-instance`) — add to the instance at point the ports
-  the module definition has and the instance does not, as `.port (port)`. If a
-  connection names a port the definition lacks, you are told which. Running it
-  again changes nothing
+  the module definition has and the instance does not, as `.port (port)`,
+  **each where the module declares it**: in front of the connection that comes
+  next in declaration order. The connections already written are not moved, so
+  a list written in declaration order stays in it, and a comment above a
+  connection stays above that connection. If a connection names a port the
+  definition lacks, you are told which. Running it again changes nothing
+
+  ```systemverilog
+  // C-c C-p on an instance with only .o_data (q) connected
+  sub_block u_sub (
+    .i_clk  (i_clk),     // put where it is declared
+    .i_data (i_data),
+    .o_data (q)
+  );
+  ```
 - `C-c C-d` (`sv-kit-declare-missing-signals`) — find the signals that are
   assigned but not declared and declare them as `logic`, just after the
   declarations already there. Sketch the logic first and declare it all at
